@@ -4,7 +4,7 @@ import type { Comparison } from '../compare/evidence.js';
 import type { Span } from '../text/source.js';
 
 export type DeskReason = 'text-gap' | 'material-conflict' | 'measurement-conflict' |
-  'unclear-certificate' | 'attribute-conflict' | 'possible-claim' | 'unbound-part';
+  'unclear-certificate' | 'attribute-conflict' | 'possible-claim' | 'unbound-part' | 'member-gap';
 
 interface Item {
   caseId: string;
@@ -13,11 +13,23 @@ interface Item {
   side: 'listing' | 'certificate';
   subject?: string;
   span?: Span;
+  members?: string[];
   message: string;
 }
 
+function issueReason(issue: Issue): DeskReason {
+  if (issue.rule === 'unbound-part') {
+    return 'unbound-part';
+  }
+  if (issue.rule === 'unresolved-member' || issue.rule === 'duplicate-member' ||
+    issue.rule === 'missing-member') {
+    return 'member-gap';
+  }
+  return 'text-gap';
+}
+
 function itemFromIssue(caseId: string, side: Item['side'], issue: Issue): Item {
-  const reason: DeskReason = issue.rule === 'unbound-part' ? 'unbound-part' : 'text-gap';
+  const reason = issueReason(issue);
   return {
     caseId, side, reason, priority: reason === 'text-gap' ? 3 : 2,
     span: issue.span, message: issue.detail
@@ -31,7 +43,10 @@ function deskReason(claim: Claim, comparison: Comparison): DeskReason | undefine
     case 'unasserted':
       return claim.mode === 'uncertain' ? 'possible-claim' : undefined;
     case 'inconclusive':
-      return claim.part === null ? 'unbound-part' : 'unclear-certificate';
+      if (claim.part === null) {
+        return 'unbound-part';
+      }
+      return comparison.members?.some((row) => row.result === 'inconclusive') ? 'member-gap' : 'unclear-certificate';
     case 'contradicted':
       if (claim.feature === 'material') {
         return 'material-conflict';
@@ -52,6 +67,7 @@ function priority(reason: DeskReason): number {
       return 1;
     case 'unclear-certificate':
     case 'unbound-part':
+    case 'member-gap':
       return 2;
     case 'text-gap':
       return 3;
@@ -77,7 +93,8 @@ export function reviewQueue(reports: AuditReport[], limit: number) {
       }
       tasks.push({
         caseId:report.caseId, side:'listing', reason, priority:priority(reason),
-        subject:claim.id, span:claim.span, message:comparison.reason
+        subject:claim.id, span:claim.span, message:comparison.reason,
+        ...(claim.memberScope?.members ? { members: [...claim.memberScope.members] } : {})
       });
     }
     for (const side of ['listing','certificate'] as const) {

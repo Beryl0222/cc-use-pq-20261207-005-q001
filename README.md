@@ -21,9 +21,19 @@
 
 词表为含 `revision` 和 `entries` 的 UTF-8 JSON。条目含 `kind`、`code` 和 `aliases`，材质可用 `parent` 指定上位材质。`part` 类中 `item` 是整件。`fixtures/dictionary.json` 用的是简化的合成业务词表，适合了解字段及回放流程。
 
-待核对件为 UTF-8 JSONL，每行含 `caseId`、`listing`、`certificate`、`listingVersion` 和 `certificateVersion`。不同件使用独立编号。相同编号在同一份材料中重复出现时，核对输出把每条重复输入列为错误。每个声明的 `start` 和 `end` 是原文 UTF-16 半开区间，可直接用 JavaScript 的字符串切片核对。符号统一、繁简归并和兼容字符展开都保留原文坐标。文件 `fixtures/cases.jsonl` 提供可独立办理的合成样本。
+待核对件为 UTF-8 JSONL，每行含 `caseId`、`listing`、`certificate`、`listingVersion` 和 `certificateVersion`，可选 `parts` 和 `aliases`。`parts` 是本件的部件清单：每个部件给出 `code`、`aliases`、可核对的逐件编号 `members` 和明确排除的编号 `excluded`；编号可写 `02`、`二`、`第十二号`，统一归并为十进制字符串。`aliases` 是本件可接受的跨文档简称，例如 `{"text":"辅石 02","part":"accent","member":"2"}`；简称只在本件生效，同一简称在另一件可指向别的部件。不同件使用独立编号。相同编号在同一份材料中重复出现时，核对输出把每条重复输入列为错误。每个声明的 `start` 和 `end` 是原文 UTF-16 半开区间，可直接用 JavaScript 的字符串切片核对。符号统一、繁简归并和兼容字符展开都保留原文坐标。文件 `fixtures/cases.jsonl` 提供可独立办理的合成样本。
 
-人工判读按件保存 `caseId`、`listingVersion`、`certificateVersion` 和 `labels`。每条标签含 `feature`、`mode`、`start`、`end`、`part` 和 `outcome`。复核文件每行含 `caseId`、`reportDigest`、`reviewer`、`changes`，每个决定用 `claimId` 指向商品声明，提供 `outcome`、`reason` 和证书声明编号数组 `evidence`。报告指纹以 `reportDigest(report)` 计算。人工决定另行出具，原机器核对可按原文和词表版本重现。
+人工判读按件保存 `caseId`、`listingVersion`、`certificateVersion` 和 `labels`。每条标签含 `feature`、`mode`、`start`、`end`、`part` 和 `outcome`。复核文件每行含 `caseId`、`reportDigest`、`reviewer`、`changes`，每个决定用 `claimId` 指向商品声明，提供 `outcome`、`reason` 和证书声明编号数组 `evidence`；逐号复核另用 `members` 数组，每项含 `member`、`outcome`、`reason` 和 `evidence`。报告指纹以 `reportDigest(report)` 计算。人工决定另行出具，原机器核对可按原文和词表版本重现。
+
+## 逐件编号、范围及例外
+
+部件名后的编号表达（`二至四号`、`二号、三号`、`第 2 号`、`02`）把声明落到具体成员。没有编号时，整组声明覆盖本件清单里的全部编号；`均为/整组` 明确整组范围，`抽检/检测了` 明确抽检范围。逗号内沿用前一处编号，句子和段落结束时重新判定。
+
+同一部件和属性已有整组说法，而某条逐号说法只点到组内一部分编号时，这条说法是**组内例外**，整组声明在这些编号上不再重复计分。例外只覆盖它明确更改的属性：`三号仅为玻璃` 只改变材质，`整组未染色` 仍覆盖二号到四号。例外编号的逐号结论与整组其余成员的结论分别列出。
+
+鉴定报告只列出抽检了组内哪几颗时，未列出的编号视为未检测：即使组内有同型号邻件，也不借用其结果。报告后来补齐某个编号时，每条证书声明仍只覆盖它自己点到的编号，原先针对某号的确认不会自动扩展到新补的编号。
+
+编号不在本件清单、被清单排除或被两个部件共用时，保留为可核实状态并进入待办；这类编号不猜测归属，也不并入其他编号的结论。`audit` 的每件报告含 `memberStatuses`，逐条声明含 `members` 逐号结论与 `scope`；`explain` 的证据包保留这些编号引用和状态；`queue` 把编号缺口列为 `member-gap`。人工复核可在 `changes` 中带 `members` 逐号改判，但只能改该声明实际覆盖的编号，且证据仍须属于同一部件、属性并实际检测该编号。
 
 ## 判读约定
 

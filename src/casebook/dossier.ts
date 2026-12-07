@@ -16,6 +16,16 @@ interface Reference {
   clause: Span;
   scope?: Span;
   cue?: Span;
+  members?: string[];
+  memberKind?: string;
+}
+
+interface MemberNote {
+  side: 'listing' | 'certificate';
+  part: string;
+  members: string[];
+  kind: string;
+  span: Span;
 }
 
 interface DocumentCopy {
@@ -32,6 +42,7 @@ interface Packet {
   status: AuditReport['decision'];
   documents: { listing: DocumentCopy; certificate: DocumentCopy };
   references: Reference[];
+  memberNotes: MemberNote[];
   verdicts: Array<{
     claimId: string;
     relation: Relation;
@@ -50,7 +61,11 @@ function reference(side: Reference['side'], claim: Claim): Reference {
     matched: claim.span,
     clause: claim.clause,
     scope: claim.scope,
-    cue: claim.cue
+    cue: claim.cue,
+    ...(claim.memberScope ? {
+      members: claim.memberScope.members ?? undefined,
+      memberKind: claim.memberScope.kind
+    } : {})
   };
 }
 
@@ -74,6 +89,15 @@ export function inspectPacket(packet: Packet) {
   if (packet.format !== 'stone-dossier-1' || !/^[a-f0-9]{64}$/.test(packet.originReport) ||
     !/^[a-f0-9]{64}$/.test(packet.dictionaryDigest)) {
     throw new Error('证据包缺少有效来源指纹');
+  }
+  if (!Array.isArray(packet.memberNotes) || !Array.isArray(packet.references)) {
+    throw new Error('证据包缺少编号状态列表');
+  }
+  for (const note of packet.memberNotes) {
+    verifySpan(note.span, packet.documents[note.side].text);
+    if (!note.members.length) {
+      throw new Error('编号状态没有指向具体编号');
+    }
   }
   for (const side of ['listing','certificate'] as const) {
     const doc = packet.documents[side];
@@ -148,6 +172,16 @@ export function collectPacket(report: AuditReport, input: BatchItem): Packet {
     references:[
       ...report.listing.claims.map((claim) => reference('listing',claim)),
       ...report.certificate.claims.map((claim) => reference('certificate',claim))
+    ],
+    memberNotes:[
+      ...report.listing.memberStatuses.map((status) => ({
+        side:'listing' as const, part:status.part, members:[...status.members],
+        kind:status.kind, span:status.span
+      })),
+      ...report.certificate.memberStatuses.map((status) => ({
+        side:'certificate' as const, part:status.part, members:[...status.members],
+        kind:status.kind, span:status.span
+      }))
     ],
     verdicts:report.comparisons.map((row) => ({
       claimId:row.claimId, relation:row.result, evidence:[...row.evidence], explanation:row.reason

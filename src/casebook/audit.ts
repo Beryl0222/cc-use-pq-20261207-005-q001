@@ -77,9 +77,9 @@ export class Auditor {
   }
 
   audit(input: BatchItem): AuditReport {
-    const listing = extract('listing', input.listing, this.lexicon);
-    const certificate = extract('certificate', input.certificate, this.lexicon);
-    const comparisons = compare(listing, certificate, this.lexicon);
+    const listing = extract('listing', input.listing, this.lexicon, input);
+    const certificate = extract('certificate', input.certificate, this.lexicon, input);
+    const comparisons = compare(listing, certificate, this.lexicon, input.parts);
     const totals = totalsFor(comparisons);
     return {
       format: outputFormat,
@@ -97,7 +97,7 @@ export class Auditor {
 
 function validateSpans(source: string, items: Claim[]): void {
   for (const claim of items) {
-    for (const span of [claim.span, claim.clause, claim.scope, claim.cue]) {
+    for (const span of [claim.span, claim.clause, claim.scope, claim.cue, claim.memberScope?.span]) {
       if (span && (span.start < 0 || span.end > source.length || span.start >= span.end ||
         source.slice(span.start, span.end) !== span.text)) {
         throw new Error('原文位置与证据文本不相符：' + claim.id);
@@ -109,6 +109,14 @@ function validateSpans(source: string, items: Claim[]): void {
   }
 }
 
+/** 鉴定证据只能覆盖它实际点到的编号；整组结论不得借用邻件结果。 */
+function evidenceCovers(claim: Claim, member: string): boolean {
+  if (!claim.memberScope || claim.memberScope.members === null) {
+    return true;
+  }
+  return claim.memberScope.members.includes(member);
+}
+
 export function verifyEvidence(report: AuditReport, input: BatchItem): void {
   if (report.caseId !== input.caseId || report.input.listingVersion !== input.listingVersion ||
     report.input.certificateVersion !== input.certificateVersion ||
@@ -117,6 +125,15 @@ export function verifyEvidence(report: AuditReport, input: BatchItem): void {
   }
   validateSpans(input.listing, report.listing.claims);
   validateSpans(input.certificate, report.certificate.claims);
+  for (const side of ['listing','certificate'] as const) {
+    for (const status of report[side].memberStatuses) {
+      if (status.span.start < 0 || status.span.end > input[side].length ||
+        status.span.start >= status.span.end ||
+        input[side].slice(status.span.start, status.span.end) !== status.span.text) {
+        throw new Error('编号状态引用的原文位置无效');
+      }
+    }
+  }
   if (report.listing.claims.length !== report.comparisons.length) {
     throw new Error('每条商品声明都应有核对结果');
   }
@@ -125,6 +142,24 @@ export function verifyEvidence(report: AuditReport, input: BatchItem): void {
     const left = report.listing.claims[i];
     if (left.id !== comparison.claimId || left.part !== comparison.part || left.feature !== comparison.feature) {
       throw new Error('核对记录没有指向对应的声明');
+    }
+    if (comparison.members) {
+      if (!left.memberScope?.members ||
+        !comparison.members.every((row) => left.memberScope!.members!.includes(row.member))) {
+        throw new Error('逐编号结论超出了声明的覆盖范围');
+      }
+      if (comparison.members.length !== new Set(comparison.members.map((row) => row.member)).size) {
+        throw new Error('逐编号结论重复指向同一编号');
+      }
+      for (const member of comparison.members) {
+        for (const id of member.evidence) {
+          const cert = right.get(id);
+          if (!cert || cert.part !== left.part || cert.feature !== left.feature ||
+            !evidenceCovers(cert, member.member)) {
+            throw new Error('编号 ' + member.member + ' 借用了未检测该编号的证据');
+          }
+        }
+      }
     }
     for (const id of comparison.evidence) {
       const cert = right.get(id);

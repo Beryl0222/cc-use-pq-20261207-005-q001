@@ -1,5 +1,21 @@
 import type { Entry } from '../text/lexicon.js';
 import { kinds } from '../text/lexicon.js';
+import { normalizeMember } from '../parts/members.js';
+
+/** 本件部件清单中的一项。members 为可引用的编号；excluded 为清单中明确排除的编号。 */
+export interface PartSpec {
+  code: string;
+  aliases: string[];
+  members: string[];
+  excluded: string[];
+}
+
+/** 来件附带的跨文档简称。不同核对件可各自定义同名简称的不同含义。 */
+export interface MemberAliasSpec {
+  text: string;
+  part: string;
+  member?: string;
+}
 
 export interface BatchItem {
   caseId: string;
@@ -7,6 +23,8 @@ export interface BatchItem {
   certificate: string;
   listingVersion: string;
   certificateVersion: string;
+  parts?: PartSpec[];
+  aliases?: MemberAliasSpec[];
 }
 export interface DictionaryData {
   revision: string;
@@ -87,12 +105,88 @@ export function dictionary(value: unknown): DictionaryData {
 
 export function batchItem(value: unknown): BatchItem {
   const raw = record(value, '待核对件');
-  keys(raw, ['caseId','listing','certificate','listingVersion','certificateVersion']);
-  return {
+  keys(raw, ['caseId','listing','certificate','listingVersion','certificateVersion','parts','aliases']);
+  const parts = raw.parts === undefined ? undefined : parseParts(raw.parts);
+  const aliases = raw.aliases === undefined ? undefined : parseAliases(raw.aliases);
+  const item: BatchItem = {
     caseId: identifier(raw.caseId, '核对件编号'),
     listing: lineText(raw.listing, '商品说明', 20_000),
     certificate: lineText(raw.certificate, '原鉴定结论', 20_000),
     listingVersion: identifier(raw.listingVersion, '商品说明版本'),
     certificateVersion: identifier(raw.certificateVersion, '鉴定结论版本')
   };
+  if (parts !== undefined) {
+    item.parts = parts;
+  }
+  if (aliases !== undefined) {
+    item.aliases = aliases;
+  }
+  return item;
+}
+
+function memberSet(values: unknown, label: string): string[] {
+  if (!Array.isArray(values) || values.length > 200) {
+    throw new Error(label + '须为不超过二百项的数组');
+  }
+  const normalized = values.map((value) => {
+    if (typeof value !== 'string') {
+      throw new Error(label + '须为字符串');
+    }
+    const member = normalizeMember(value);
+    if (member === undefined) {
+      throw new Error(label + '含有无法识别的编号 ' + value);
+    }
+    return member;
+  });
+  if (new Set(normalized).size !== normalized.length) {
+    throw new Error(label + '含重复编号');
+  }
+  return normalized;
+}
+
+function parseParts(value: unknown): PartSpec[] {
+  if (!Array.isArray(value) || value.length === 0 || value.length > 40) {
+    throw new Error('部件清单须为不超过四十项的数组');
+  }
+  const parts = value.map((entry) => {
+    const item = record(entry, '部件清单项');
+    keys(item, ['code','aliases','members','excluded']);
+    if (!Array.isArray(item.aliases) || item.aliases.length === 0 || item.aliases.length > 40) {
+      throw new Error('部件别名数量无效');
+    }
+    const aliases = item.aliases.map((alias) => lineText(alias, '部件别名', 60));
+    const members = memberSet(item.members, '部件编号');
+    const excluded = item.excluded === undefined ? [] : memberSet(item.excluded, '排除编号');
+    const overlap = members.filter((member) => excluded.includes(member));
+    if (overlap.length) {
+      throw new Error('排除编号不能同时列入可核对编号');
+    }
+    return { code: identifier(item.code, '部件编号'), aliases, members, excluded };
+  });
+  if (new Set(parts.map((entry) => entry.code)).size !== parts.length) {
+    throw new Error('部件清单含重复部件');
+  }
+  return parts;
+}
+
+function parseAliases(value: unknown): MemberAliasSpec[] {
+  if (!Array.isArray(value) || value.length > 200) {
+    throw new Error('跨文档别名须为不超过二百项的数组');
+  }
+  const aliases = value.map((entry) => {
+    const item = record(entry, '跨文档别名');
+    keys(item, ['text','part','member']);
+    const text = lineText(item.text, '别名原文', 60);
+    const part = identifier(item.part, '别名部件');
+    const member = item.member === undefined ? undefined : normalizeMember(lineText(item.member, '别名编号', 12));
+    if (item.member !== undefined && member === undefined) {
+      throw new Error('别名编号无法识别');
+    }
+    return member === undefined ? { text, part } : { text, part, member };
+  });
+  const texts = aliases.map((entry) => entry.text);
+  if (new Set(texts).size !== texts.length) {
+    throw new Error('同名简称在同一来件中只能定义一个含义');
+  }
+  return aliases;
 }

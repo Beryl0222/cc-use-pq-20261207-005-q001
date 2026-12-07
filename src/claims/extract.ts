@@ -2,10 +2,17 @@ import { Source } from '../text/source.js';
 import { split } from '../text/segments.js';
 import type { Segment } from '../text/segments.js';
 import type { Lexicon, Term } from '../text/lexicon.js';
-import type { Claim, DocumentKind, Extraction, Issue } from './model.js';
+import type { Claim, DocumentKind, Extraction, Issue, MemberScope } from './model.js';
 import { carriesPart, modeAt, partBefore } from './scope.js';
 import type { BoundPart } from './scope.js';
 import { readMeasures } from './measures.js';
+import { MemberBinder } from '../parts/bind.js';
+import type { MemberAliasSpec, PartSpec } from '../io/schema.js';
+
+export interface ExtractionContext {
+  parts?: PartSpec[];
+  aliases?: MemberAliasSpec[];
+}
 
 interface PositionedClaim {
   claim: Omit<Claim, 'id'>;
@@ -64,16 +71,34 @@ function lexicalCandidates(
   return result;
 }
 
-export function extract(kind: DocumentKind, input: string, lexicon: Lexicon): Extraction {
+export function extract(
+  kind: DocumentKind, input: string, lexicon: Lexicon, context: ExtractionContext = {}
+): Extraction {
+  return extractBounded(kind, input, lexicon, context);
+}
+
+interface Placement {
+  part: string | null;
+  scope?: MemberScope;
+}
+
+function extractBounded(
+  kind: DocumentKind, input: string, lexicon: Lexicon, context: ExtractionContext
+): Extraction {
   const source = new Source(input);
   const { segments, unclosed } = split(source.value);
   const issues: Issue[] = unclosed.map((index) => ({
     rule: 'unclosed-quote', span: source.span(index, index + 1), detail: '段落中存在未闭合引用'
   }));
+  const binder = new MemberBinder(source, context.parts, context.aliases);
   const claims: Claim[] = [];
   let inherited: BoundPart = { code: 'item' };
+  let carried: ReturnType<MemberBinder['current']>;
   for (const segment of segments) {
-    const tokens = lexicon.scan(source.value, segment.start, segment.end);
+    const scanned = lexicon.scan(source.value, segment.start, segment.end);
+    const tokens = binder.tokens(source.value, segment.start, segment.end, scanned);
+    const before = binder.current();
+    const mentions = binder.scanSegment(segment, tokens, inherited.code ?? 'item', issues);
     const lexical = lexicalCandidates(source, segment, tokens, inherited, issues);
     const quantities: PositionedClaim[] = readMeasures(source, segment, issues).map((value) => {
       const part = partBefore(source, segment, tokens, value.start, inherited, issues);
@@ -89,8 +114,16 @@ export function extract(kind: DocumentKind, input: string, lexicon: Lexicon): Ex
     });
     const current = [...lexical, ...quantities].sort((a, b) => a.start - b.start || a.end - b.end);
     for (const entry of current) {
-      claims.push({ id: 'c' + (claims.length + 1), ...entry.claim });
+      const places = placements(binder, entry, mentions, before ?? carried);
+      for (const place of places) {
+        claims.push({
+          id: 'c' + (claims.length + 1), ...entry.claim,
+          part: place.part,
+          ...(place.scope ? { memberScope: place.scope } : {})
+        });
+      }
     }
+    carried = binder.current();
     if (current.length === 0 && label.test(source.value.slice(segment.start, segment.end))) {
       issues.push({
         rule: 'unsupported-reading', detail: '带属性标签的文字没有已支持的读取结果',
@@ -109,5 +142,30 @@ export function extract(kind: DocumentKind, input: string, lexicon: Lexicon): Ex
   if (!claims.length) {
     issues.push({ rule: 'empty-extraction', detail: '没有可比较的具体属性声明' });
   }
-  return { kind, lexiconRevision: lexicon.revision, claims, issues };
+  return {
+    kind, lexiconRevision: lexicon.revision, claims, issues, memberStatuses: binder.records
+  };
+}
+
+function placements(
+  binder: MemberBinder, entry: PositionedClaim, mentions: ReturnType<MemberBinder['scanSegment']>,
+  carried: ReturnType<MemberBinder['current']>
+): Placement[] {
+  if (entry.claim.part === null) {
+    return [{ part: null }];
+  }
+  const scoped = binder.scopeAt(entry.claim.part, entry.start, mentions, carried);
+  const conjoined = binder.conjoined(mentions, entry.start);
+  if (!conjoined || conjoined.length < 2) {
+    return [{ part: entry.claim.part, ...(scoped ? { scope: scoped } : {}) }];
+  }
+  return conjoined.map((mention) => {
+    const entryScope = binder.catalogueEntry(mention.part);
+    const members = mention.members ?? entryScope?.members ?? null;
+    return {
+      part: mention.part,
+      ...(entryScope ? { scope: { part: mention.part, kind: 'unit' as const,
+        members: members ? [...members] : null } } : {})
+    };
+  });
 }
