@@ -1,0 +1,4 @@
+{
+ "compilerOptions":{"module":"NodeNext","target":"ES2023","outDir":"dist","rootDir":".","strict":true,"noUnusedLocals":true,"noUnusedParameters":true,"noImplicitReturns":true,"forceConsistentCasingInFileNames":true},
+ "include":["src/**/*.ts","tests/**/*.ts"]
+}

@@ -1,0 +1,29 @@
+{
+ "revision":"sample-zh-v1",
+ "entries":[
+  {"kind":"part","code":"item","aliases":["整件","整体"]},
+  {"kind":"part","code":"main","aliases":["主石","裸石","主件"]},
+  {"kind":"part","code":"accent","aliases":["配石","副石","侧石"]},
+  {"kind":"part","code":"mount","aliases":["镶座","托座","底座"]},
+  {"kind":"part","code":"chain","aliases":["链条","挂绳","项链"]},
+  {"kind":"material","code":"jade","aliases":["玉石"]},
+  {"kind":"material","code":"jada","aliases":["翡翠","硬玉"],"parent":"jade"},
+  {"kind":"material","code":"nephrite","aliases":["和田玉","软玉"],"parent":"jade"},
+  {"kind":"material","code":"serpentine","aliases":["岫玉","蛇纹石玉"],"parent":"jade"},
+  {"kind":"material","code":"quartz","aliases":["石英","晶石"]},
+  {"kind":"material","code":"glass","aliases":["玻璃","晶石"]},
+  {"kind":"material","code":"silver","aliases":["银","银质"]},
+  {"kind":"material","code":"silver925","aliases":["s925","925银"],"parent":"silver"},
+  {"kind":"material","code":"gold","aliases":["黄金","足金"]},
+  {"kind":"treatment","code":"dye","aliases":["染色","着色"]},
+  {"kind":"treatment","code":"resin","aliases":["注胶","树脂充填","充胶"]},
+  {"kind":"treatment","code":"wax","aliases":["上蜡","封蜡"]},
+  {"kind":"treatment","code":"plating","aliases":["镀金","表面镀层"]},
+  {"kind":"origin","code":"myanmar","aliases":["缅甸"]},
+  {"kind":"origin","code":"xinjiang","aliases":["新疆"]},
+  {"kind":"origin","code":"liaoning","aliases":["辽宁"]},
+  {"kind":"appearance","code":"green","aliases":["绿色","翠绿"]},
+  {"kind":"appearance","code":"blue","aliases":["蓝色","淡蓝"]},
+  {"kind":"appearance","code":"white","aliases":["白色","乳白"]}
+ ]
+}
